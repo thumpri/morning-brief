@@ -18,6 +18,7 @@ export default function Home() {
   const [slackDrafts, setSlackDrafts] = useState({})
   const [sent, setSent] = useState({})
   const [expanded, setExpanded] = useState({})
+  const [rescheduleMode, setRescheduleMode] = useState({})
 
   const steps = ["Fetching Gmail…","Fetching Calendar…","Fetching Slack…","Fetching Fireflies…","Claude is synthesizing your brief…"]
 
@@ -66,6 +67,34 @@ export default function Home() {
       const d = await res.json()
       setSent(s => ({...s, [`slack-${i}`]: d.success ? "sent" : "error"}))
     } catch { setSent(s => ({...s, [`slack-${i}`]: "error"})) }
+  }
+
+  async function cancelMeeting(i, eventId) {
+    if (!confirm("Cancel this meeting and notify attendees?")) return
+    setSent(s => ({...s, [`cancel-${i}`]: "cancelling"}))
+    try {
+      const res = await fetch("/api/calendar/cancel", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ eventId, sendUpdates: true })
+      })
+      const d = await res.json()
+      setSent(s => ({...s, [`cancel-${i}`]: d.success ? "done" : "error"}))
+    } catch { setSent(s => ({...s, [`cancel-${i}`]: "error"})) }
+  }
+
+  async function rescheduleMeeting(i, eventId, newStart, newEnd) {
+    setSent(s => ({...s, [`reschedule-${i}`]: "rescheduling"}))
+    try {
+      const res = await fetch("/api/calendar/reschedule", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ eventId, newStartTime: newStart, newEndTime: newEnd })
+      })
+      const d = await res.json()
+      setSent(s => ({...s, [`reschedule-${i}`]: d.success ? "done" : "error"}))
+      setRescheduleMode(r => ({...r, [i]: false}))
+    } catch { setSent(s => ({...s, [`reschedule-${i}`]: "error"})) }
   }
 
   if (status === "loading") return <div style={styles.center}><p style={{color:"#888",fontFamily:"monospace"}}>Loading…</p></div>
@@ -171,16 +200,37 @@ export default function Home() {
                     {m.conflict && <span style={styles.conflictTag}>CONFLICT</span>}
                   </div>
                   <div style={styles.actionRow}>
-                    {m.conflict && !sent[`cancel-${i}`] && (
+                    {!sent[`cancel-${i}`] && !sent[`reschedule-${i}`] && (
                       <>
-                        <ActionBtn danger onClick={() => setSent(s=>({...s,[`cancel-${i}`]:"done"}))}>Cancel</ActionBtn>
-                        <ActionBtn onClick={() => setSent(s=>({...s,[`reschedule-${i}`]:"done"}))}>Reschedule</ActionBtn>
+                        <ActionBtn danger onClick={() => cancelMeeting(i, m.id)}>Cancel Meeting</ActionBtn>
+                        <ActionBtn onClick={() => setRescheduleMode(r=>({...r,[i]:true}))}>Reschedule</ActionBtn>
                       </>
                     )}
-                    {sent[`cancel-${i}`] && <span style={styles.confirmMsg}>✓ Cancelled</span>}
-                    {sent[`reschedule-${i}`] && <span style={styles.confirmMsg}>→ Reschedule request sent</span>}
+                    {sent[`cancel-${i}`] === "cancelling" && <span style={styles.confirmMsg}>Cancelling…</span>}
+                    {sent[`cancel-${i}`] === "done" && <span style={styles.confirmMsg}>✓ Meeting cancelled</span>}
+                    {sent[`cancel-${i}`] === "error" && <span style={{color:"#c4622d",fontSize:12}}>Failed — try again</span>}
+                    {sent[`reschedule-${i}`] === "rescheduling" && <span style={styles.confirmMsg}>Rescheduling…</span>}
+                    {sent[`reschedule-${i}`] === "done" && <span style={styles.confirmMsg}>✓ Meeting rescheduled</span>}
+                    {sent[`reschedule-${i}`] === "error" && <span style={{color:"#c4622d",fontSize:12}}>Failed — try again</span>}
                     {m.videoLink && <ActionBtn onClick={() => window.open(m.videoLink,"_blank")}>Join</ActionBtn>}
                   </div>
+                  {rescheduleMode[i] && (
+                    <div style={{marginTop:12,padding:12,background:"#f5f3ee",borderRadius:6}}>
+                      <div style={styles.draftLabel}>RESCHEDULE TO:</div>
+                      <div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap"}}>
+                        <input id={`start-${i}`} type="datetime-local" style={styles.timeInput} defaultValue={new Date(m.start).toISOString().slice(0,16)} />
+                        <input id={`end-${i}`} type="datetime-local" style={styles.timeInput} defaultValue={new Date(m.end).toISOString().slice(0,16)} />
+                      </div>
+                      <div style={{...styles.actionRow,marginTop:10}}>
+                        <ActionBtn primary onClick={() => {
+                          const newStart = new Date(document.getElementById(`start-${i}`).value).toISOString()
+                          const newEnd = new Date(document.getElementById(`end-${i}`).value).toISOString()
+                          rescheduleMeeting(i, m.id, newStart, newEnd)
+                        }}>Confirm Reschedule</ActionBtn>
+                        <ActionBtn onClick={() => setRescheduleMode(r=>({...r,[i]:false}))}>Cancel</ActionBtn>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </Section>
@@ -335,6 +385,7 @@ const styles = {
   emailOriginal: { fontSize:13, color:"#555", lineHeight:1.6, marginBottom:14, padding:"10px 12px", background:"#f5f3ee", borderRadius:6, whiteSpace:"pre-wrap" },
   draftLabel: { fontSize:11, fontFamily:"monospace", color:"#888", marginBottom:6, letterSpacing:"0.5px" },
   draftArea: { width:"100%", minHeight:90, fontFamily:"inherit", fontSize:13, color:"#1a1a18", background:"#fff", border:"1px solid rgba(0,0,0,0.15)", borderRadius:6, padding:"10px 12px", resize:"vertical", lineHeight:1.6, outline:"none", boxSizing:"border-box" },
+  timeInput: { fontFamily:"inherit", fontSize:13, padding:"8px 10px", border:"1px solid rgba(0,0,0,0.15)", borderRadius:6, background:"#fff", color:"#1a1a18" },
   actionRow: { display:"flex", gap:8, marginTop:10, alignItems:"center", flexWrap:"wrap" },
   btnSm: { fontSize:12, fontFamily:"inherit", padding:"6px 12px", borderRadius:5, cursor:"pointer", border:"1px solid rgba(0,0,0,0.15)", background:"#f5f3ee", color:"#333" },
   btnPrimary: { background:"#1a1a18", color:"#f5f3ee", borderColor:"#1a1a18" },

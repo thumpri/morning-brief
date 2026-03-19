@@ -59,8 +59,11 @@ Return ONLY a valid JSON object with this exact shape. No markdown, no explanati
   ],
   "meetings": [
     {
+      "id": "calendar event id from raw data",
       "title": "...",
       "time": "9:00 AM – 10:00 AM",
+      "start": "ISO 8601 start time from raw data",
+      "end": "ISO 8601 end time from raw data",
       "attendees": "...",
       "videoLink": "...",
       "conflict": false,
